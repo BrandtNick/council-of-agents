@@ -1,7 +1,7 @@
 // The council chamber: members in a half circle around the chair, with lines between them.
-import { el, svg } from "./dom.js";
-import { calm } from "./effects.js";
-import { badge } from "./emblems.js";
+import {el, svg} from "./dom.js";
+import {calm} from "./effects.js";
+import {badge} from "./emblems.js";
 
 const createSeat = (member, i, count, onclick) => {
   const angle = Math.PI * (1 - (count > 1 ? i / (count - 1) : 0.5));

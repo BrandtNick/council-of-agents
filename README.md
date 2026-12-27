@@ -66,7 +66,7 @@ Copy a file in `councils/`, for example to `councils/pirates.json`, and edit it.
 |---|---|
 | `members` | 2 to 8, each with `name`, `goal`, `blind_spot`, `voice` and an optional `question` they must answer |
 | `chair` | same fields, but with an optional `instructions` in place of `question` |
-| `emblem`, `color` | optional, for a member or the chair: an emblem name from `app/static/emblems.js` and a `#rrggbb` color |
+| `emblem`, `color` | optional, for a member or the chair: an emblem name from `public/emblems.js` and a `#rrggbb` color |
 | `house_rules` | optional text that every member and the chair gets |
 | `rounds.rebuttals` | 0 to 3; votes are cast in the last one |
 | `rounds.anonymous` | `true` hides names from the members, not from you or the chair |

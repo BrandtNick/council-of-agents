@@ -1,7 +1,9 @@
 *
-!app
+!src
+!public
 !councils
-!tests
+!test
 !demo
-!requirements*.txt
-**/__pycache__
+!package.json
+!package-lock.json
+!tsconfig.json

@@ -1,5 +1,5 @@
 // Short, decorative animations. None of them blocks the page, and all are skipped for reduced motion.
-import { el, svg } from "./dom.js";
+import {el, svg} from "./dom.js";
 
 export const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

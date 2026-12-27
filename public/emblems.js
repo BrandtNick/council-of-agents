@@ -1,6 +1,6 @@
-import { el, svg } from "./dom.js";
+import {el, svg} from "./dom.js";
 
-// Line drawings on a 24 by 24 grid. The names must match Emblem in app/config.py.
+// Line drawings on a 24 by 24 grid. The names must match EMBLEMS in src/config.ts.
 const PATHS = {
   hourglass: "M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9M10 18.5h4",
   pyramid: "M12 4 3 20h18zM12 4l4.5 16M7.6 12h6.6",

@@ -1,8 +1,8 @@
 // Navigation between the pages, and the list of past sessions.
-import { api } from "./api.js";
-import { askPage } from "./ask.js";
-import { el } from "./dom.js";
-import { sessionPage } from "./session.js";
+import {api} from "./api.js";
+import {askPage} from "./ask.js";
+import {el} from "./dom.js";
+import {sessionPage} from "./session.js";
 
 const main = document.querySelector("#main");
 const historyNav = document.querySelector("#history");

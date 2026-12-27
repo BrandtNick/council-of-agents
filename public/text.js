@@ -1,5 +1,5 @@
 // Reading and drawing what the models write.
-import { el } from "./dom.js";
+import {el} from "./dom.js";
 
 export const capitalize = (text) => text.replace(/^./, (first) => first.toUpperCase());
 export const label = (key) => capitalize(key.replaceAll("_", " "));
@@ -51,13 +51,6 @@ const DRAW = {
 export const markdown = (text) => readBlocks(text).filter(({ tag }) => tag).map((block) => DRAW[block.tag](block));
 
 // ---- Replies ----
-
-/** The same split as split_short in app/prompts.py, for text that is still arriving. Vote lines are left out. */
-export const splitReply = (text) => {
-  const clean = text.replace(/^\W*(?:[Vv]ote\W*[:=]|VOTE\b).*$/gm, "").trimEnd();
-  const found = clean.match(/^\W*short\W*:\W*([^\n]*)\n?\s*([\s\S]*)$/i);
-  return found ? { short: found[1].replace(/[\s*_"]+$/, ""), full: found[2] } : { short: "", full: clean };
-};
 
 export const firstSentence = (text) => {
   const plain = text.replace(/[*_`#]/g, "").trim();

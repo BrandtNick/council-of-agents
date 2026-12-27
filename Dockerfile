@@ -1,17 +1,17 @@
-FROM python:3.13-slim AS base
+FROM node:26-slim AS base
 WORKDIR /srv
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY app ./app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY src ./src
+COPY public ./public
 
 FROM base AS test
-COPY requirements-dev.txt .
-RUN pip install --no-cache-dir -r requirements-dev.txt
+RUN npm ci
+COPY tsconfig.json ./
 COPY councils ./councils
-COPY tests ./tests
+COPY test ./test
 COPY demo ./demo
-CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+CMD ["npm", "test"]
 
 FROM base AS run
-ENTRYPOINT ["python", "-m", "app"]
+ENTRYPOINT ["node", "src/main.ts"]

@@ -14,5 +14,5 @@ services:
     build:
       context: .
       target: test
-    command: python -m demo.server
+    command: node demo/server.ts
     init: true

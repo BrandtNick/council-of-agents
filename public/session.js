@@ -1,10 +1,11 @@
 // The page of one session. Live sessions send it events; saved ones are replayed through the same events.
-import { api } from "./api.js";
-import { createChamber } from "./chamber.js";
-import { applyTheme, el, remember, remembered } from "./dom.js";
-import { arrive, calm, createStrands, prune, stamp } from "./effects.js";
-import { badge } from "./emblems.js";
-import { capitalize, firstSentence, label, markdown, namePatterns, splitReply } from "./text.js";
+import {api} from "./api.js";
+import {createChamber} from "./chamber.js";
+import {applyTheme, el, remember, remembered} from "./dom.js";
+import {arrive, calm, createStrands, prune, stamp} from "./effects.js";
+import {badge} from "./emblems.js";
+import {splitReply, withoutVotes} from "./reply.js";
+import {capitalize, firstSentence, label, markdown, namePatterns} from "./text.js";
 
 const main = document.querySelector("#main");
 const statusLine = document.querySelector("#status");
@@ -62,7 +63,7 @@ const fieldValue = ({ value }) => (value === null ? [el("p.quiet", null, "The ch
 
 const verdictField = (field) => {
   const known = field.percent != null;
-  const reason = known && capitalize(field.value.replace(/^\W*\d{1,3}(\.\d+)?\s*%?\W*/, ""));
+  const reason = known && capitalize(field.value.replace(/^\W*\d{1,3}(\.\d+)?\s*%?[^\p{L}\p{N}]*/u, ""));
   return el("div", null,
     el("dt", null, label(field.key)),
     el("dd.prose", null, known && el("span.percent", null, `${field.percent}%`), known ? markdown(reason) : fieldValue(field)));
@@ -266,11 +267,11 @@ const createSession = (saved, { notice, again }) => {
 
   /** While a member talks, the card shows their one-line position and the last few lines of the reply. */
   const drawReply = (card) => {
-    const { short, full } = splitReply(card.text);
+    const { short, full } = splitReply(withoutVotes(card.text));
     setShort(card, short || "Thinking", true);
     findTarget(card, `${short} ${full}`);
     card.ticker.firstChild.textContent = full.slice(-400).replace(/[*`#]/g, "");
-    drawSoon(card.body, () => splitReply(card.text).full, () => card.busy);
+    drawSoon(card.body, () => splitReply(withoutVotes(card.text)).full, () => card.busy);
   };
 
   const startReply = (card, round) => {
@@ -339,7 +340,7 @@ const createSession = (saved, { notice, again }) => {
     chamber.chairSays(rawVerdict.replace(/^#.*$/gm, "").replace(/[*`]/g, "").trim().slice(-130), true);
   };
 
-  // -- Events, as listed in app/engine.py --
+  // -- Events, as listed in src/engine.ts --
 
   const handlers = {
     phase: ({ phase, round, speakers }) => {
@@ -410,7 +411,7 @@ const createSession = (saved, { notice, again }) => {
       setRunning(false);
       [...cards.values()].filter(({ busy }) => busy).forEach((card) => {
         finishReply(card);
-        pruneCard(card, "Stopped before finishing", markdown(splitReply(card.text).full || "Nothing was said yet."));
+        pruneCard(card, "Stopped before finishing", markdown(splitReply(withoutVotes(card.text)).full || "Nothing was said yet."));
       });
       if (status === "done") {
         setStep(steps.length);

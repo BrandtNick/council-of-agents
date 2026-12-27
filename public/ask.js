@@ -1,8 +1,8 @@
 // The page where a question is put to a council.
-import { api } from "./api.js";
-import { applyTheme, el, FONTS, remember, remembered } from "./dom.js";
-import { openPortal } from "./effects.js";
-import { badge } from "./emblems.js";
+import {api} from "./api.js";
+import {applyTheme, el, FONTS, remember, remembered} from "./dom.js";
+import {openPortal} from "./effects.js";
+import {badge} from "./emblems.js";
 
 const main = document.querySelector("#main");
 
