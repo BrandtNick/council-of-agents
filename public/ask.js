@@ -43,7 +43,7 @@ export const askPage = async ({ signal, draft, started }) => {
 
   const question = el("textarea", {
     id: "question", required: true, maxLength: 20000, value: draft?.question ?? "",
-    placeholder: "Should I rewrite my workout app from scratch?",
+    placeholder: "Should I take the new job or stay where I am?",
     onkeydown: (event) => {
       if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
