@@ -1,11 +1,10 @@
-"""Settings from the environment and councils from YAML files."""
+"""Settings from the environment and councils from JSON files."""
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 
-import yaml
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -68,7 +67,7 @@ class Rounds(Strict):
     @model_validator(mode="after")
     def votes_need_a_rebuttal(self):
         if self.vote != "none" and self.rebuttals == 0:
-            raise ValueError("voting happens in the last rebuttal, so use rebuttals >= 1 or vote: none")
+            raise ValueError("voting happens in the last rebuttal, so use at least 1 rebuttal or set vote to 'none'")
         return self
 
 
@@ -115,7 +114,7 @@ class Council(Strict):
 
     @property
     def source(self) -> str:
-        """The YAML text this council was loaded from."""
+        """The JSON text this council was loaded from."""
         return self._source
 
     @property
@@ -126,12 +125,10 @@ class Council(Strict):
 
 def parse_council(source: str, slug: str) -> Council:
     try:
-        council = Council.model_validate(yaml.safe_load(source))
-    except yaml.YAMLError as e:
-        raise ConfigError(f"{slug}.yaml: {e}") from e
+        council = Council.model_validate_json(source)
     except ValidationError as e:
         problems = [f"{'.'.join(map(str, p['loc'])) or 'file'}: {p['msg']}" for p in e.errors()]
-        raise ConfigError("\n".join(f"{slug}.yaml: {p}" for p in problems)) from e
+        raise ConfigError("\n".join(f"{slug}.json: {p}" for p in problems)) from e
     council._slug = slug
     council._source = source
     return council
@@ -148,7 +145,7 @@ def load_council(path: Path) -> Council:
 def load_councils(folder: Path) -> tuple[dict[str, Council], list[str]]:
     """Return the valid councils by slug, plus an error text for each bad file."""
     councils, errors = {}, []
-    for path in sorted(folder.glob("*.yaml")):
+    for path in sorted(folder.glob("*.json")):
         try:
             councils[path.stem] = load_council(path)
         except ConfigError as e:

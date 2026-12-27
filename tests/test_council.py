@@ -1,5 +1,4 @@
 import asyncio
-import sqlite3
 import threading
 from contextlib import aclosing
 from pathlib import Path
@@ -9,14 +8,14 @@ import pytest
 
 from app import prompts
 from app.config import ConfigError, Emblem, Settings, load_council, load_councils
-from app.engine import CODE_NAMES, Relabel, convene
+from app.engine import CODE_NAMES, Relabel, convene, pick_code_names
 from app.llm import LLM, ThinkFilter
 from app.storage import Store
 from tests.fake_llm import FakeLLM, default_reply
 
 COUNCILS = Path(__file__).parent.parent / "councils"
-KANGS = load_council(COUNCILS / "kangs.yaml")
-RICKS = load_council(COUNCILS / "ricks.yaml")
+KANGS = load_council(COUNCILS / "kangs.json")
+RICKS = load_council(COUNCILS / "ricks.json")
 
 
 def run(council, tmp_path, reply=default_reply, stop_on=None):
@@ -51,7 +50,7 @@ def test_full_session(council, tmp_path):
     assert len(requests) == council.calls
     assert all(set(r) == {"model", "messages", "stream"} for r in requests), "never send tools"
     assert saved["status"] == "done"
-    assert saved["council_yaml"] == council.source
+    assert saved["council_json"] == council.source
     assert len(saved["messages"]) == council.calls - 1
     assert [f["key"] for f in saved["verdict"]] == [f.key for f in council.verdict]
     assert next(f for f in saved["verdict"] if f["key"] == "confidence")["percent"] == 70
@@ -103,12 +102,13 @@ def test_stopped_session_is_saved(tmp_path):
 
 
 def test_votes_are_never_guessed():
-    names = {"Immortus": "Voice A", "Rama-Tut": "Voice B"}
+    names = {"Immortus": "Alder", "Rama-Tut": "Birch"}
     read = lambda text: prompts.read_votes(KANGS, "Immortus", text, names)
-    assert read("Fine.\n**VOTE:** Voice B") == {"Rama-Tut": "strongest"}
-    assert read("VOTE: Voice A") == {}, "no self votes"
-    assert read("VOTE: Voice A or Voice B") == {}
-    assert read("I like Voice B") == {}
+    assert read("Fine.\n**VOTE:** Birch") == {"Rama-Tut": "strongest"}
+    assert all(read(f"Fine.\n{line}") == {"Rama-Tut": "strongest"} for line in ("**VOTE** Birch", "VOTE - Birch", "Vote: Birch"))
+    assert read("VOTE: Alder") == {}, "no self votes"
+    assert read("VOTE: Alder or Birch") == {}
+    assert read("I like Birch") == {}
     names = {m.name: m.name for m in RICKS.members}
     text = "VOTE: Riq IV = Disagree\nVOTE: Rick Prime = agree or disagree\nVOTE: Doofus Rick = agree"
     assert prompts.read_votes(RICKS, "Morty", text, names) == {"Riq IV": "disagree", "Doofus Rick": "agree"}
@@ -137,15 +137,17 @@ def test_stream_filters(size):
 
 
 def test_bad_files_name_the_file_and_field(tmp_path):
-    source = (COUNCILS / "kangs.yaml").read_text()
-    (tmp_path / "good.yaml").write_text(source)
-    (tmp_path / "bad.yaml").write_text(source.replace("rebuttals: 1", "rebuttals: 9"))
-    (tmp_path / "typo.yaml").write_text(source.replace("house_rules", "x").replace("about:", "abuot:"))
+    source = (COUNCILS / "kangs.json").read_text()
+    (tmp_path / "good.json").write_text(source)
+    (tmp_path / "bad.json").write_text(source.replace('"rebuttals": 1', '"rebuttals": 9'))
+    (tmp_path / "typo.json").write_text(source.replace('"about"', '"abuot"'))
+    (tmp_path / "broken.json").write_text(source.replace("{", "", 1))
     councils, errors = load_councils(tmp_path)
     assert list(councils) == ["good"]
-    assert "bad.yaml: rounds.rebuttals:" in errors[0] and "typo.yaml: abuot:" in errors[1]
+    assert "bad.json: rounds.rebuttals:" in errors[0] and "typo.json: abuot:" in errors[2]
+    assert "broken.json: file: Invalid JSON" in errors[1] and "line 2" in errors[1]
     with pytest.raises(ConfigError):
-        load_council(tmp_path / "missing.yaml")
+        load_council(tmp_path / "missing.json")
 
 
 def test_short_line_is_split_off():
@@ -155,15 +157,15 @@ def test_short_line_is_split_off():
     assert prompts.split_short("Short answer: no.\nBecause.")[0] is None
 
 
-def test_older_database_gets_the_new_column(tmp_path):
-    old = sqlite3.connect(tmp_path / "old.db")
-    old.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id INTEGER, round INTEGER, speaker TEXT, content TEXT, error TEXT, votes TEXT)")
-    old.close()
-    store = Store(tmp_path / "old.db")
-    session = store.start(KANGS, "Hi")
-    store.add_message(session, {"round": 0, "speaker": "A", "short": "S", "content": "C", "error": None, "votes": {}})
-    assert store.get(session)["messages"][0]["short"] == "S"
-    store.close()
+def test_only_vote_lines_are_removed():
+    assert prompts.without_votes("Vote with your feet.\n\n**VOTE:** Birch") == "Vote with your feet."
+    assert prompts.without_votes("Yes.\nVOTE Birch") == "Yes."
+
+
+def test_code_names_avoid_words_in_the_question():
+    question = f"Should I hire {', '.join(CODE_NAMES[:11])}?"
+    assert set(pick_code_names(KANGS, question).values()) == set(CODE_NAMES[11:])
+    assert len(set(pick_code_names(KANGS, " ".join(CODE_NAMES)).values())) == 5, "never run out"
 
 
 def test_every_emblem_is_drawn():

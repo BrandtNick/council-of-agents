@@ -6,7 +6,7 @@ Ask a question. A council of AI personas answers it, argues about it and votes. 
 
 - **Bring your own model:** works with any OpenAI-compatible endpoint, such as Ollama, LM Studio, llama.cpp or a hosted API.
 - **Two councils included:** Kangs for strategy, Ricks for tearing technical plans apart.
-- **Add your own council:** each one is a single YAML file. No code needed.
+- **Add your own council:** each one is a single JSON file. No code needed.
 - **Advice only:** the model gets no tools, so it can talk but not act.
 
 | The ruling | The Ricks arrive |
@@ -60,7 +60,7 @@ Ctrl-C stops a session and keeps the replies that were finished.
 
 ## Add a council
 
-Copy a file in `councils/`, for example to `councils/pirates.yaml`, and edit it. Reload the page to see it.
+Copy a file in `councils/`, for example to `councils/pirates.json`, and edit it. Reload the page to see it.
 
 | Setting | Values |
 |---|---|
@@ -73,7 +73,7 @@ Copy a file in `councils/`, for example to `councils/pirates.yaml`, and edit it.
 | `rounds.vote` | `strongest`, `agree_disagree` or `none` |
 | `rounds.self_vote`, `rounds.max_words` | default `false` and `200` |
 | `theme` | optional `accent` and `base` colors as `#rrggbb`, `font`: `sans`, `serif` or `mono`, and `scene`: `branches`, `portal` or `none` |
-| `verdict` | list of `key`, `ask` and an optional `type: percent` |
+| `verdict` | list of `key`, `ask` and an optional `"type": "percent"` |
 
 ## Security
 

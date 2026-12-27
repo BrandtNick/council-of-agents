@@ -181,7 +181,7 @@ async def session(session: int, request: Request):
     if saved is None:
         raise HTTPException(404, "There is no such session.")
     try:
-        saved["council_info"] = describe(parse_council(saved.pop("council_yaml"), saved["council"]))
+        saved["council_info"] = describe(parse_council(saved.pop("council_json"), saved["council"]))
     except ConfigError:  # saved with a file format this version no longer reads
         saved["council_info"] = None
     saved["live"] = session in request.app.state.live

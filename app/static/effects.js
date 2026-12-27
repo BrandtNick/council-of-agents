@@ -1,18 +1,16 @@
 // Short, decorative animations. None of them blocks the page, and all are skipped for reduced motion.
-import { svg } from "./emblems.js";
+import { el, svg } from "./dom.js";
 
 export const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function overlayCanvas(className) {
-  const canvas = document.createElement("canvas");
-  canvas.className = `overlay ${className}`;
-  canvas.width = innerWidth;
-  canvas.height = innerHeight;
-  canvas.setAttribute("aria-hidden", "true");
+const overlayCanvas = (name) => {
+  const canvas = el(`canvas.overlay.${name}`, { width: innerWidth, height: innerHeight, ariaHidden: "true" });
   document.body.append(canvas);
   return canvas;
-}
+};
+
+const isVisible = ({ width, top, bottom }) => width > 0 && bottom >= 0 && top <= innerHeight;
 
 // ---- Portal ----
 
@@ -44,60 +42,70 @@ void main() {
   gl_FragColor = vec4(min(color, 1.) * alpha, alpha);
 }`;
 
-/** Opens a portal in the middle of the screen. Returns null if it cannot or should not be drawn. */
-export function openPortal(hex) {
-  if (calm.matches) return null;
-  const canvas = overlayCanvas("portal");
-  const gl = canvas.getContext("webgl", { premultipliedAlpha: true });
-  if (!gl) { canvas.remove(); return null; }
+/** A program that fills the canvas with the portal, or null if WebGL is missing or refuses the shaders. */
+const portalProgram = (gl) => {
+  if (!gl) return null;
   const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
+  [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]].forEach(([type, source]) => {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
     gl.attachShader(program, shader);
-  }
+  });
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    console.warn("Portal shader:", gl.getProgramInfoLog(program));
+  if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
+  console.warn("Portal shader:", gl.getProgramInfoLog(program));
+  return null;
+};
+
+/** Opens a portal in the middle of the screen. Returns null if it cannot or should not be drawn. */
+export const openPortal = (hex) => {
+  if (calm.matches) return null;
+  const canvas = overlayCanvas("portal");
+  const gl = canvas.getContext("webgl", { premultipliedAlpha: true });
+  const program = portalProgram(gl);
+  if (!program) {
     canvas.remove();
     return null;
   }
+  const uniform = (name) => gl.getUniformLocation(program, name);
+  const corner = gl.getAttribLocation(program, "at");
   gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(gl.getAttribLocation(program, "at"));
-  gl.vertexAttribPointer(gl.getAttribLocation(program, "at"), 2, gl.FLOAT, false, 0, 0);
-  const uniform = (name) => gl.getUniformLocation(program, name);
+  gl.enableVertexAttribArray(corner);
+  gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
   gl.uniform2f(uniform("size"), canvas.width, canvas.height);
   gl.uniform3f(uniform("tint"), ...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
   const time = uniform("time");
   const open = uniform("open");
 
   const started = performance.now();
-  let closing = Infinity;
+  let closing = started + 4000; // in case nobody closes it
   const frame = (now) => {
     const age = Math.max(0, (now - started) / 550);
     const grow = age < 1 ? 1 + 2.4 * (age - 1) ** 3 + 1.4 * (age - 1) ** 2 : 1; // overshoots a little
     const shrink = Math.max(0, 1 - Math.max(0, now - closing) / 450) ** 2;
-    if (!shrink) { canvas.remove(); gl.getExtension("WEBGL_lose_context")?.loseContext(); return; }
+    if (!shrink) {
+      canvas.remove();
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      return;
+    }
     gl.uniform1f(time, (now - started) / 1000);
     gl.uniform1f(open, Math.max(0, grow) * shrink);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  const portal = {
+  return {
     /** Move behind the page, so that cards can come out of it. */
     behind: () => canvas.classList.add("behind"),
     close: (delay = 0) => { closing = Math.min(closing, performance.now() + delay); },
   };
-  portal.close(4000); // in case nobody closes it
-  return portal;
-}
+};
 
 /** Bring cards in: out of the portal, or rising into place. */
-export function arrive(cards, fromPortal) {
+export const arrive = (cards, fromPortal) => {
   if (calm.matches) return;
   cards.forEach((card, i) => {
     const box = card.getBoundingClientRect();
@@ -109,109 +117,107 @@ export function arrive(cards, fromPortal) {
       easing: "cubic-bezier(.2, .85, .25, 1)", fill: "backwards",
     });
   });
-}
+};
 
 // ---- Timeline strands ----
+
+/** The path of strand k: from the first step, through one lane per gap, to the verdict. */
+const strandPath = (k, count, gaps) => {
+  const lane = (place) => (count > 1 ? 10 + (80 * place) / (count - 1) : 50);
+  // Every other gap has a different order, so that the strands cross.
+  const crossed = (gap) => (count % 2 ? (k * 2 + gap + 2) % count : count - 1 - k);
+  const middles = Array.from({ length: gaps }, (_, gap) => [((gap + 0.5) / gaps) * 1000, lane(gap % 2 ? crossed(gap) : k)]);
+  const points = [[0, 50], ...middles, [1000, 50]];
+  const curves = points.slice(1).map(([x, y], i) => {
+    const [fromX, fromY] = points[i];
+    const middle = (fromX + x) / 2;
+    return `C${middle} ${fromY} ${middle} ${y} ${x} ${y}`;
+  });
+  return `M0 50${curves.join("")}`;
+};
 
 /**
  * The session's progress as strands between the steps. With several colors the strands branch out of
  * the first step, cross over between the rounds and merge at the verdict. With one it is a plain line.
  */
-export class Strands {
-  constructor(colors, gaps) {
-    const lane = (k) => (colors.length > 1 ? 10 + (80 * k) / (colors.length - 1) : 50);
-    const paths = colors.map((_, k) => {
-      const points = [[0, 50]];
-      for (let gap = 0; gap < gaps; gap++) {
-        const place = gap % 2 ? (k * 2 + gap + 2) % colors.length : k; // a different order in every other gap
-        points.push([((gap + 0.5) / gaps) * 1000, lane(colors.length % 2 ? place : gap % 2 ? colors.length - 1 - k : k)]);
-      }
-      points.push([1000, 50]);
-      return points.slice(1).reduce((d, [x, y], i) => {
-        const [px, py] = points[i];
-        const middle = (px + x) / 2;
-        return `${d}C${middle} ${py} ${middle} ${y} ${x} ${y}`;
-      }, "M0 50");
-    });
-    const layer = (name) => {
-      const div = document.createElement("div");
-      div.className = `strands ${name}`;
-      const lines = paths.map((d, k) => svg("path", { d, stroke: colors[k], "vector-effect": "non-scaling-stroke" }));
-      div.append(svg("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none" }, ...lines));
-      return { div, lines };
-    };
-    this.dim = layer("dim");
-    this.lit = layer("lit");
-    this.nodes = [this.dim.div, this.lit.div];
-    this.progress(0);
-  }
-
-  progress(part) {
-    this.lit.div.style.setProperty("--done", `${Math.min(1, part) * 100}%`);
-  }
-
-  prune(k) {
-    for (const { lines } of [this.dim, this.lit]) lines[k]?.classList.add("pruned");
-  }
-}
+export const createStrands = (colors, gaps) => {
+  const drawLines = () => colors.map((stroke, k) =>
+    svg("path", { d: strandPath(k, colors.length, gaps), stroke, "vector-effect": "non-scaling-stroke" }));
+  const layer = (name, lines) =>
+    el(`div.strands.${name}`, null, svg("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none" }, ...lines));
+  const [dimLines, litLines] = [drawLines(), drawLines()];
+  const lit = layer("lit", litLines);
+  const progress = (part) => lit.style.setProperty("--done", `${Math.min(1, part) * 100}%`);
+  progress(0);
+  return {
+    nodes: [layer("dim", dimLines), lit],
+    progress,
+    prune: (k) => [dimLines[k], litLines[k]].forEach((line) => line.classList.add("pruned")),
+  };
+};
 
 // ---- Pruning ----
 
+const newSpark = (box, y) => ({
+  x: box.x + Math.random() * box.width, y, life: 1, size: 1 + Math.random() * 3.5,
+  dx: (Math.random() - 0.5) * 70, dy: -30 - Math.random() * 130,
+});
+const moveSpark = (spark, now, step) => ({
+  ...spark,
+  life: spark.life - step * 1.5,
+  x: spark.x + (spark.dx + Math.sin(now / 90 + spark.size * 9) * 30) * step,
+  y: spark.y + spark.dy * step,
+});
+
+const drawFire = (ink, box, y) => {
+  const fire = ink.createLinearGradient(0, y - 14, 0, y + 8);
+  fire.addColorStop(0, "rgba(255, 120, 20, 0)");
+  fire.addColorStop(0.7, "rgba(255, 170, 60, .95)");
+  fire.addColorStop(1, "rgba(255, 90, 0, 0)");
+  ink.fillStyle = fire;
+  ink.fillRect(box.x, y - 14, box.width, 22);
+};
+const drawSpark = (ink, { x, y, size, life }) => {
+  ink.fillStyle = `hsla(${18 + life * 28}, 100%, ${45 + life * 25}%, ${life})`;
+  ink.fillRect(x, y, size, size);
+};
+
 /** Burn an element away from the bottom up, then call done(), which should show what is left. */
-export async function prune(node, done) {
+export const prune = async (node, done) => {
   const box = node.getBoundingClientRect();
-  if (calm.matches || box.bottom < 0 || box.top > innerHeight || !box.width) { done(); return; }
+  if (calm.matches || !isVisible(box)) {
+    done();
+    return;
+  }
   const canvas = overlayCanvas("embers");
   const ink = canvas.getContext("2d");
   const burn = 850;
-  const sparks = [];
   const started = performance.now();
-  let last = started;
-  const frame = (now) => {
-    const step = Math.min(50, now - last) / 1000;
+  const frame = (before, sparks) => (now) => {
     const part = (now - started) / burn;
-    last = now;
+    const burning = part < 1;
+    const y = box.bottom - box.height * part;
+    const born = burning ? Array.from({ length: Math.ceil(box.width / 40) }, () => newSpark(box, y)) : [];
+    const step = Math.min(50, now - before) / 1000;
+    const alive = [...sparks, ...born].map((spark) => moveSpark(spark, now, step)).filter(({ life }) => life > 0);
     ink.clearRect(0, 0, canvas.width, canvas.height);
-    if (part < 1) {
-      const y = box.bottom - box.height * part;
-      for (let i = 0; i < box.width / 40; i++) {
-        sparks.push({
-          x: box.x + Math.random() * box.width, y, life: 1, size: 1 + Math.random() * 3.5,
-          dx: (Math.random() - 0.5) * 70, dy: -30 - Math.random() * 130,
-        });
-      }
-      const fire = ink.createLinearGradient(0, y - 14, 0, y + 8);
-      fire.addColorStop(0, "rgba(255, 120, 20, 0)");
-      fire.addColorStop(0.7, "rgba(255, 170, 60, .95)");
-      fire.addColorStop(1, "rgba(255, 90, 0, 0)");
-      ink.fillStyle = fire;
-      ink.fillRect(box.x, y - 14, box.width, 22);
-    }
-    for (const s of sparks) {
-      s.life -= step * 1.5;
-      s.x += (s.dx + Math.sin(now / 90 + s.size * 9) * 30) * step;
-      s.y += s.dy * step;
-      if (s.life <= 0) continue;
-      ink.fillStyle = `hsla(${18 + s.life * 28}, 100%, ${45 + s.life * 25}%, ${s.life})`;
-      ink.fillRect(s.x, s.y, s.size, s.size);
-    }
-    if (part < 1 || sparks.some((s) => s.life > 0)) requestAnimationFrame(frame);
+    if (burning) drawFire(ink, box, y);
+    alive.forEach((spark) => drawSpark(ink, spark));
+    if (burning || alive.length) requestAnimationFrame(frame(now, alive));
     else canvas.remove();
   };
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame(started, []));
   await node.animate([{ clipPath: "inset(0 0 0 0)" }, { clipPath: "inset(0 0 100% 0)" }], { duration: burn }).finished.catch(() => {});
   done();
   node.animate([{ opacity: 0 }, { opacity: 1 }], 350);
-}
+};
 
 // ---- Verdict ----
 
 /** Dim the page and stamp the chair's seal onto the verdict card. */
-export async function stamp(card, seal) {
-  const box = card.getBoundingClientRect();
-  if (calm.matches || box.bottom < 0 || box.top > innerHeight) return;
-  const dimmer = document.createElement("div");
-  dimmer.className = "overlay dimmer";
+export const stamp = async (card, seal) => {
+  if (calm.matches || !isVisible(card.getBoundingClientRect())) return;
+  const dimmer = el("div.overlay.dimmer");
   document.body.append(dimmer);
   card.classList.add("lifted");
   dimmer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: "forwards" });
@@ -225,4 +231,4 @@ export async function stamp(card, seal) {
   await dimmer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: "forwards" }).finished.catch(() => {});
   dimmer.remove();
   card.classList.remove("lifted");
-}
+};

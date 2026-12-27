@@ -45,7 +45,6 @@ VERDICTS = {
     "Evil Morty": "## verdict\nDon't rewrite it. Write one page on what actually annoys you, then fix the top item. Morty was right, and it took five of you two rounds to hear him.\n\n## dumbest_assumption\nThat old code being ugly means the app is broken. Nobody here named one thing that doesn't work.\n\n## how_it_blows_up\nYou start over, lose interest at the settings screen, and train with a notes app until spring.\n\n## simplest_version\nOne page, one fix, this week. Keep everything else exactly as it is.\n\n## confidence\n81%. It drops if the page turns out to be long.",
 }
 
-
 SHORTS = {
     "Immortus": ["Keep the history. Replace only what rots.", "A small test costs the future nothing."],
     "Rama-Tut": ["Do not renovate the hut. Build the monument.", "Copies get abandoned. Monuments get finished."],
@@ -61,7 +60,7 @@ SHORTS = {
 
 
 def shown_name(member: str, user: str) -> str:
-    """How the transcript shows this member. In an anonymous council that is a label such as Voice B."""
+    """How the transcript shows this member. In an anonymous council that is a code name such as Birch."""
     found = re.search(r"### (.+)\nSHORT: .+\n\n" + re.escape(ANSWERS[member][:30]), user)
     return found[1] if found else member
 

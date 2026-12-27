@@ -13,6 +13,7 @@ debate() yields plain dict events, so the CLI and the web page can share it:
 import asyncio
 import random
 import re
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 
@@ -24,9 +25,26 @@ from .storage import Store
 MIN_MEMBERS = 2
 Emit = Callable[[dict], None]
 
+# Single words, because models shorten a label like "Member B" to "B", which cannot be swapped back safely.
+CODE_NAMES = [
+    "Alder", "Birch", "Cedar", "Hazel", "Juniper", "Linden", "Rowan", "Sequoia",
+    "Acacia", "Aspen", "Cypress", "Hemlock", "Laurel", "Magnolia", "Spruce", "Willow",
+]
 
-# Single words, because models shorten a label like "Voice B" to "B", which cannot be swapped back safely.
-CODE_NAMES = ["Alder", "Birch", "Cedar", "Hazel", "Juniper", "Linden", "Rowan", "Sequoia"]
+
+def pick_code_names(council: Council, question: str) -> dict[str, str]:
+    """Member to code name. Skips words already in use, or "Should I hire Hazel?" would name a member."""
+    used = f"{question}\n{council.source}".casefold()
+    unused = [name for name in CODE_NAMES if name.casefold() not in used]
+    pool = unused if len(unused) >= len(council.members) else CODE_NAMES
+    return {m.name: code for m, code in zip(council.members, random.sample(pool, len(council.members)))}
+
+
+def count_votes(votes: dict[str, dict[str, str]]) -> dict[str, dict[str, int]]:
+    """Turn {voter: {member: choice}} into {member: {choice: count}}, most supported first."""
+    cast = [vote for ballot in votes.values() for vote in ballot.items()]
+    tally = {member: dict(Counter(choice for m, choice in cast if m == member)) for member, _ in cast}
+    return dict(sorted(tally.items(), key=lambda item: -item[1].get("strongest", item[1].get("agree", 0))))
 
 
 class Relabel:
@@ -81,9 +99,7 @@ async def _speak(
 async def _run(council: Council, question: str, llm: LLM, emit: Emit) -> None:
     rules = council.rounds
     members = {m.name: m for m in council.members}
-    names = {name: name for name in members}
-    if rules.anonymous:
-        names = dict(zip(members, random.sample(CODE_NAMES, len(members))))
+    names = pick_code_names(council, question) if rules.anonymous else {name: name for name in members}
     rounds: list[dict[str, str]] = []
     votes: dict[str, dict[str, str]] = {}
 
@@ -123,12 +139,7 @@ async def _run(council: Council, question: str, llm: LLM, emit: Emit) -> None:
             return
         rounds.append(replies)
 
-    tally: dict[str, dict[str, int]] = {}
-    for cast in votes.values():
-        for name, choice in cast.items():
-            counts = tally.setdefault(name, {})
-            counts[choice] = counts.get(choice, 0) + 1
-    tally = dict(sorted(tally.items(), key=lambda item: -item[1].get("strongest", item[1].get("agree", 0))))
+    tally = count_votes(votes)
     if rules.vote != "none":
         emit({"type": "tally", "tally": tally})
 

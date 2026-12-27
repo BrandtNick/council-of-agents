@@ -43,12 +43,14 @@ def _messages(system: str, user: str) -> list[dict]:
 
 def _transcript(rounds: list[dict[str, str]], names: dict[str, str], you: str | None = None) -> str:
     """rounds[0] holds the first answers, later items the rebuttals. names maps member to shown name."""
-    parts = []
-    for number, replies in enumerate(rounds):
-        parts.append(f"## Rebuttal round {number}" if number else "## First answers")
-        for member, text in replies.items():
-            parts.append(f"### {names[member]}{' (you)' if member == you else ''}\n{text}")
-    return "\n\n".join(parts)
+    return "\n\n".join(
+        part
+        for number, replies in enumerate(rounds)
+        for part in (
+            f"## Rebuttal round {number}" if number else "## First answers",
+            *(f"### {names[m]}{' (you)' if m == you else ''}\n{text}" for m, text in replies.items()),
+        )
+    )
 
 
 def answer(council: Council, member: Member, question: str) -> list[dict]:
@@ -120,7 +122,8 @@ def format_tally(tally: dict[str, dict[str, int]]) -> str:
     )
 
 
-VOTE_LINE = re.compile(r"^\W*vote\b\W*(.*)$", re.IGNORECASE | re.MULTILINE)
+# Needs a colon or capitals, so that ordinary sentences starting with "Vote" stay in the reply.
+VOTE_LINE = re.compile(r"^\W*(?:[Vv]ote\W*[:=]|VOTE\b)\W*(.*)$", re.MULTILINE)
 
 
 def _named(line: str, names: dict[str, str]) -> str | None:
@@ -132,22 +135,23 @@ def _named(line: str, names: dict[str, str]) -> str | None:
     return found[0][0] if len(found) == 1 else None
 
 
+def _stance(line: str) -> str | None:
+    stances = {s.lower() for s in re.findall(r"\b(?:dis)?agree\b", line, re.IGNORECASE)}
+    return stances.pop() if len(stances) == 1 else None
+
+
 def read_votes(council: Council, voter: str, text: str, names: dict[str, str]) -> dict[str, str]:
     """Votes as {member: choice}. Anything unclear or not allowed is left out, never guessed."""
     lines = VOTE_LINE.findall(text)
-    votes = {}
     if council.rounds.vote == "strongest":
-        if lines and (member := _named(lines[-1], names)):
-            votes[member] = "strongest"
+        votes = [(_named(line, names), "strongest") for line in lines[-1:]]
     else:
-        for line in lines:
-            stances = {s.lower() for s in re.findall(r"\b(?:dis)?agree\b", line, re.IGNORECASE)}
-            member = _named(line, names)
-            if member and len(stances) == 1:
-                votes[member] = stances.pop()
-    if not council.rounds.self_vote:
-        votes.pop(voter, None)
-    return votes
+        votes = [(_named(line, names), _stance(line)) for line in lines]
+    return {
+        member: choice
+        for member, choice in votes
+        if member and choice and (council.rounds.self_vote or member != voter)
+    }
 
 
 def split_short(text: str) -> tuple[str | None, str]:
@@ -158,6 +162,11 @@ def split_short(text: str) -> tuple[str | None, str]:
 
 def without_votes(text: str) -> str:
     return VOTE_LINE.sub("", text).strip()
+
+
+def _percent(text: str) -> int | None:
+    number = re.search(r"(?<![\d.])(\d{1,3})(?:\.\d+)?\s*%", text) or re.match(r"\W*(\d{1,3})\b", text)
+    return int(number[1]) if number and int(number[1]) <= 100 else None
 
 
 def read_verdict(council: Council, text: str) -> list[dict]:
@@ -172,12 +181,9 @@ def read_verdict(council: Council, text: str) -> list[dict]:
             current = sections.setdefault(key, [])
         elif current is not None:
             current.append(line)
-    fields = []
-    for f in council.verdict:
-        value = "\n".join(sections.get(f.key, [])).strip() or None
-        item = {"key": f.key, "type": f.type, "value": value}
-        if f.type == "percent":
-            number = re.search(r"(?<![\d.])(\d{1,3})(?:\.\d+)?\s*%", value or "") or re.match(r"\W*(\d{1,3})\b", value or "")
-            item["percent"] = int(number[1]) if number and int(number[1]) <= 100 else None
-        fields.append(item)
-    return fields
+    values = {key: "\n".join(lines).strip() or None for key, lines in sections.items()}
+    return [
+        {"key": f.key, "type": f.type, "value": values.get(f.key)}
+        | ({"percent": _percent(values.get(f.key) or "")} if f.type == "percent" else {})
+        for f in council.verdict
+    ]

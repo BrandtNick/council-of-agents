@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at TEXT NOT NULL,
     council TEXT NOT NULL,
     council_name TEXT NOT NULL,
-    council_yaml TEXT NOT NULL,
+    council_json TEXT NOT NULL,
     question TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'running',
     error TEXT,
@@ -26,10 +26,10 @@ CREATE TABLE IF NOT EXISTS messages (
     session_id INTEGER NOT NULL REFERENCES sessions(id),
     round INTEGER NOT NULL,
     speaker TEXT NOT NULL,
+    short TEXT,
     content TEXT NOT NULL,
     error TEXT,
-    votes TEXT NOT NULL,
-    short TEXT
+    votes TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_session ON messages(session_id);
 """
@@ -41,15 +41,13 @@ class Store:
         self.db = sqlite3.connect(path, autocommit=True)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
-        if "short" not in [column["name"] for column in self.db.execute("PRAGMA table_info(messages)")]:
-            self.db.execute("ALTER TABLE messages ADD COLUMN short TEXT")  # databases from before quick read
 
     def close(self) -> None:
         self.db.close()
 
     def start(self, council: Council, question: str) -> int:
         return self.db.execute(
-            "INSERT INTO sessions (created_at, council, council_name, council_yaml, question) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO sessions (created_at, council, council_name, council_json, question) VALUES (?, ?, ?, ?, ?)",
             (datetime.now(UTC).isoformat(timespec="seconds"), council.slug, council.name, council.source, question),
         ).lastrowid
 
@@ -87,12 +85,13 @@ class Store:
         row = self.db.execute("SELECT * FROM sessions WHERE id = ?", (session,)).fetchone()
         if row is None:
             return None
-        result = dict(row)
-        result["tally"] = json.loads(row["tally"] or "{}")
-        result["verdict"] = json.loads(row["verdict"] or "[]")
         messages = self.db.execute(
             "SELECT round, speaker, short, content, error, votes FROM messages WHERE session_id = ? ORDER BY round, id",
             (session,),
         )
-        result["messages"] = [{**dict(m), "votes": json.loads(m["votes"])} for m in messages]
-        return result
+        return {
+            **dict(row),
+            "tally": json.loads(row["tally"] or "{}"),
+            "verdict": json.loads(row["verdict"] or "[]"),
+            "messages": [{**dict(m), "votes": json.loads(m["votes"])} for m in messages],
+        }

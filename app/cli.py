@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import sys
 from contextlib import aclosing
+from itertools import groupby
 
 import uvicorn
 
@@ -77,10 +78,12 @@ class LivePrinter:
 
 
 async def ask(slug: str, question: str) -> int:
+    if not question:
+        raise ConfigError("the question is empty")
     settings = load_settings()
     councils, errors = load_councils(COUNCILS)
     if slug not in councils:
-        broken = [e for e in errors if e.startswith(f"{slug}.yaml:")]
+        broken = [e for e in errors if e.startswith(f"{slug}.json:")]
         raise ConfigError("\n".join(broken) or f"no council {slug!r}. Available: {', '.join(councils) or 'none'}")
     council = councils[slug]
     store = Store(DATABASE)
@@ -145,15 +148,18 @@ def show(session: int) -> int:
         print(f"\n## Verdict as written\n{saved['verdict_raw']}")
     if saved["tally"]:
         print(f"\n## Votes\n{format_tally(saved['tally'])}")
-    current = None
-    for message in saved["messages"]:
-        if message["round"] != current:
-            current = message["round"]
-            print(f"\n## {title('rebuttals' if current else 'answers', current)}")
-        print(f"\n### {message['speaker']}")
-        if message["short"]:
-            print(f"{bold(message['short'])}\n")
-        print(f"{message['content'] or '[no reply: ' + str(message['error']) + ']'}")
+    for number, messages in groupby(saved["messages"], key=lambda m: m["round"]):
+        print(f"\n## {title('rebuttals' if number else 'answers', number)}")
+        for message in messages:
+            print(f"\n### {message['speaker']}")
+            if message["short"]:
+                print(f"{bold(message['short'])}\n")
+            print(message["content"] or f"[no reply: {message['error']}]")
+    return 0
+
+
+def web() -> int:
+    uvicorn.run("app.web:app", host="0.0.0.0", port=8000, log_level="warning", timeout_graceful_shutdown=3)
     return 0
 
 
@@ -162,27 +168,22 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="show the councils")
     ask_parser = commands.add_parser("ask", help="put a question to a council")
-    ask_parser.add_argument("--council", "-c", required=True, help="file name in councils/ without .yaml")
+    ask_parser.add_argument("--council", "-c", required=True, help="file name in councils/ without .json")
     ask_parser.add_argument("question")
     commands.add_parser("history", help="show saved sessions")
     show_parser = commands.add_parser("show", help="print one saved session")
     show_parser.add_argument("id", type=int)
     commands.add_parser("web", help="serve the web page on port 8000")
     args = parser.parse_args()
+    run = {
+        "list": list_councils,
+        "ask": lambda: asyncio.run(ask(args.council, args.question.strip())),
+        "history": history,
+        "show": lambda: show(args.id),
+        "web": web,
+    }
     try:
-        if args.command == "list":
-            code = list_councils()
-        elif args.command == "ask":
-            if not args.question.strip():
-                raise ConfigError("the question is empty")
-            code = asyncio.run(ask(args.council, args.question.strip()))
-        elif args.command == "history":
-            code = history()
-        elif args.command == "web":
-            uvicorn.run("app.web:app", host="0.0.0.0", port=8000, log_level="warning", timeout_graceful_shutdown=3)
-            code = 0
-        else:
-            code = show(args.id)
+        code = run[args.command]()
     except ConfigError as e:
         print(f"Error: {e}", file=sys.stderr)
         code = 2

@@ -1,4 +1,6 @@
-// Line drawings on a 24 by 24 grid. The names must match EMBLEMS in app/config.py.
+import { el, svg } from "./dom.js";
+
+// Line drawings on a 24 by 24 grid. The names must match Emblem in app/config.py.
 const PATHS = {
   hourglass: "M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9M10 18.5h4",
   pyramid: "M12 4 3 20h18zM12 4l4.5 16M7.6 12h6.6",
@@ -18,25 +20,12 @@ const PATHS = {
   star: "M12 3l2.700 5.800 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3.100 1.200-6.200L3 9.600l6.300-.8z",
 };
 
-export function svg(tag, attributes, ...children) {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-  node.append(...children);
-  return node;
-}
-
 const initials = (name) => {
-  const words = name.split(name.includes(" ") ? /\s+/ : "-");
+  const words = name.split(name.includes(" ") ? /\s+/ : "-").filter(Boolean);
   return (words.length > 1 ? words[0][0] + words.at(-1)[0] : name.slice(0, 2)).toUpperCase();
 };
 
 /** A round badge with the person's emblem, or their initials if they have none. */
-export function badge(person) {
-  const node = document.createElement("span");
-  node.className = "badge";
-  node.setAttribute("aria-hidden", "true");
-  if (person.color) node.style.setProperty("--own", person.color);
-  const path = PATHS[person.emblem];
-  node.append(path ? svg("svg", { viewBox: "0 0 24 24" }, svg("path", { d: path })) : initials(person.name));
-  return node;
-}
+export const badge = ({ name, emblem, color }) =>
+  el("span.badge", { ariaHidden: "true", vars: { "--own": color } },
+    emblem ? svg("svg", { viewBox: "0 0 24 24" }, svg("path", { d: PATHS[emblem] })) : initials(name));
