@@ -1,0 +1,24 @@
+services:
+  council:
+    build:
+      context: .
+      target: run
+    command: web
+    user: "${UID:-1000}:${GID:-1000}"
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      COUNCILS_DIR: /councils
+      DATA_DIR: /data
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8000"
+    volumes:
+      - ./councils:/councils:ro
+      - ./data:/data
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]

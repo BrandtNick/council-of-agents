@@ -1,0 +1,7 @@
+*
+!app
+!councils
+!tests
+!demo
+!requirements*.txt
+**/__pycache__

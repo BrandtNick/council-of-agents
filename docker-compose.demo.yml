@@ -1,0 +1,18 @@
+# The web page with canned replies, so no model is needed. Sessions go to data/demo.
+name: council-demo
+services:
+  council:
+    depends_on: [model]
+    environment:
+      LLM_BASE_URL: http://model:8099/v1
+      LLM_MODEL: demo
+      LLM_API_KEY: ""
+      MAX_PARALLEL: 8
+      DATA_DIR: /data/demo
+      NOTICE: "Demo: replies are canned text about rewriting an app, whatever you ask."
+  model:
+    build:
+      context: .
+      target: test
+    command: python -m demo.server
+    init: true

@@ -1,0 +1,14 @@
+# Secrets and saved sessions
+.env
+.env.*
+!.env.example
+data/*
+!data/.gitkeep
+
+# Local tools
+.claude/
+.claude-flow/
+.swarm/
+.venv/
+__pycache__/
+.pytest_cache/
